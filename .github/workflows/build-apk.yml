@@ -46,6 +46,8 @@ jobs:
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap add android
           npx cap sync android
+          # Ativa modo tela cheia nativo no Android (esconde barra de status)
+          sed -i 's|<item name="windowNoTitle">true</item>|<item name="windowNoTitle">true</item>\n        <item name="android:windowFullscreen">true</item>|g' android/app/src/main/res/values/styles.xml
 
       - name: Build Android APK
         run: |
