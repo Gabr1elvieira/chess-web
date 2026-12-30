@@ -5,7 +5,18 @@
 (function (global) {
   'use strict';
 
-  const { ChessEngine, AI, Sound, getPieceSVG, OnlineManager, FILES, RANKS } = global.ChessApp;
+  const { ChessEngine, AI, Sound, getPieceSVG, OnlineManager, FILES, RANKS, toAlgebraic } = global.ChessApp;
+
+  const PIECE_NAMES_PT = {
+    p: 'Peão',
+    n: 'Cavalo',
+    b: 'Bispo',
+    r: 'Torre',
+    q: 'Rainha',
+    k: 'Rei'
+  };
+
+  const ANIMATION_DURATION_MS = 280;
 
   const state = {
     engine: new ChessEngine(),
@@ -27,6 +38,9 @@
     onlineColor: null, // 'w' | 'b'
     onlineReady: false,
 
+    isAnimating: false,
+    justLandedKey: null,
+
     // Relógio
     timeControlSeconds: 0,
     clocks: { w: 0, b: 0 },
@@ -37,6 +51,9 @@
   // Referências DOM
   const els = {
     board: document.getElementById('chessBoard'),
+    moveArrowLayer: document.getElementById('moveArrowLayer'),
+    animationLayer: document.getElementById('animationLayer'),
+    lastMoveBadge: document.getElementById('lastMoveBadge'),
     modeTabs: document.querySelectorAll('.mode-tab'),
     themeSelect: document.getElementById('themeSelect'),
     soundToggleBtn: document.getElementById('soundToggleBtn'),
@@ -141,7 +158,7 @@
   }
 
   function canHumanMoveNow() {
-    if (isGameOver() || state.botThinking) return false;
+    if (isGameOver() || state.botThinking || state.isAnimating) return false;
     if (state.mode === 'local') return true;
     if (state.mode === 'bot') return state.engine.turn !== state.botColor;
     if (state.mode === 'online') {
@@ -225,6 +242,10 @@
       state.botTimer = null;
     }
     state.botThinking = false;
+    state.isAnimating = false;
+    state.justLandedKey = null;
+    if (els.animationLayer) els.animationLayer.innerHTML = '';
+    if (els.moveArrowLayer) els.moveArrowLayer.innerHTML = '';
     state.engine.reset();
     state.selectedSquare = null;
     state.legalMovesForSelected = [];
@@ -287,20 +308,57 @@
     els.gameOverModal.classList.remove('hidden');
   }
 
-  function executeMove(fromR, fromC, toR, toC, promotion = 'q', fromRemote = false) {
-    const res = state.engine.makeMove(fromR, fromC, toR, toC, promotion);
-    if (!res) return false;
+  function toVisualCoords(r, c) {
+    return state.orientation === 'w'
+      ? { vr: r, vc: c }
+      : { vr: 7 - r, vc: 7 - c };
+  }
 
-    state.selectedSquare = null;
-    state.legalMovesForSelected = [];
+  function renderMoveArrow() {
+    if (!els.moveArrowLayer) return;
+    els.moveArrowLayer.innerHTML = '';
+    const lastEntry = state.engine.history[state.engine.history.length - 1];
+    if (!lastEntry) return;
 
-    // Inicia relógio após o primeiro lance
-    startClockIfEnabled();
+    const { from, to } = lastEntry.move;
+    const start = toVisualCoords(from.r, from.c);
+    const end = toVisualCoords(to.r, to.c);
 
-    // Sons
-    const status = state.engine.getGameStatus();
+    const x1 = start.vc * 100 + 50;
+    const y1 = start.vr * 100 + 50;
+    const x2 = end.vc * 100 + 50;
+    const y2 = end.vr * 100 + 50;
+
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) return;
+
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    // Encurta um pouco a origem e a ponta para não tapar o centro das peças
+    const sx = x1 + ux * 18;
+    const sy = y1 + uy * 18;
+    const ex = x2 - ux * 24;
+    const ey = y2 - uy * 24;
+
+    els.moveArrowLayer.innerHTML = `
+      <defs>
+        <marker id="moveArrowHead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(245, 185, 35, 0.85)" />
+        </marker>
+      </defs>
+      <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}"
+        stroke="rgba(245, 185, 35, 0.72)"
+        stroke-width="14"
+        stroke-linecap="round"
+        marker-end="url(#moveArrowHead)" />
+    `;
+  }
+
+  function playMoveSound(res, status) {
     if (status.over) {
-      stopClock();
       Sound.gameOver();
     } else if (status.inCheck) {
       Sound.check();
@@ -311,8 +369,99 @@
     } else {
       Sound.move();
     }
+  }
 
-    // Envia para oponente online se for jogada local
+  function animateMovePieces(res, onComplete) {
+    if (!els.animationLayer) {
+      onComplete();
+      return;
+    }
+
+    const { move } = res;
+    const animations = [
+      {
+        from: move.from,
+        to: move.to,
+        color: move.color,
+        type: move.promotion || move.piece
+      }
+    ];
+
+    if (move.isCastle) {
+      const row = move.from.r;
+      if (move.isCastle === 'K') {
+        animations.push({
+          from: { r: row, c: 7 },
+          to: { r: row, c: 5 },
+          color: move.color,
+          type: 'r'
+        });
+      } else {
+        animations.push({
+          from: { r: row, c: 0 },
+          to: { r: row, c: 3 },
+          color: move.color,
+          type: 'r'
+        });
+      }
+    }
+
+    // Esconde temporariamente as peças no destino enquanto o clone desliza
+    const hiddenDestinations = new Set(animations.map((a) => `${a.to.r},${a.to.c}`));
+    state.isAnimating = true;
+    renderBoard(hiddenDestinations);
+    renderMoveArrow();
+
+    els.animationLayer.innerHTML = '';
+    const clones = animations.map((anim) => {
+      const start = toVisualCoords(anim.from.r, anim.from.c);
+      const end = toVisualCoords(anim.to.r, anim.to.c);
+      const el = document.createElement('div');
+      el.className = 'animating-piece';
+      el.innerHTML = getPieceSVG(anim.color, anim.type);
+      el.style.transform = `translate3d(${start.vc * 100}%, ${start.vr * 100}%, 0)`;
+      els.animationLayer.appendChild(el);
+      return { el, end };
+    });
+
+    // Força reflow para garantir que a transição CSS rode suavemente
+    void els.animationLayer.offsetWidth;
+
+    requestAnimationFrame(() => {
+      for (const { el, end } of clones) {
+        el.style.transform = `translate3d(${end.vc * 100}%, ${end.vr * 100}%, 0)`;
+      }
+    });
+
+    setTimeout(() => {
+      els.animationLayer.innerHTML = '';
+      state.isAnimating = false;
+      state.justLandedKey = `${move.to.r},${move.to.c}`;
+      onComplete();
+      setTimeout(() => {
+        if (state.justLandedKey === `${move.to.r},${move.to.c}`) {
+          state.justLandedKey = null;
+        }
+      }, 480);
+    }, ANIMATION_DURATION_MS);
+  }
+
+  function executeMove(fromR, fromC, toR, toC, promotion = 'q', fromRemote = false) {
+    const res = state.engine.makeMove(fromR, fromC, toR, toC, promotion);
+    if (!res) return false;
+
+    state.selectedSquare = null;
+    state.legalMovesForSelected = [];
+
+    // Inicia relógio após o primeiro lance
+    startClockIfEnabled();
+
+    const status = state.engine.getGameStatus();
+    if (status.over) {
+      stopClock();
+    }
+
+    // Envia para oponente online imediatamente para baixa latência
     if (state.mode === 'online' && !fromRemote && state.onlineReady) {
       state.online.send({
         type: 'move',
@@ -323,16 +472,27 @@
       });
     }
 
-    renderAll();
+    // Atualiza painéis e anima o deslizamento da peça
+    renderPlayerBars();
+    renderClocks();
+    renderStatus();
+    renderMovesList();
 
-    if (status.over) {
-      showGameOverModal(status.reason === 'checkmate' ? 'Xeque-mate!' : 'Empate', status.label);
-      return true;
-    }
+    // Toca o som exatamente quando a peça encosta na casa de destino
+    setTimeout(() => playMoveSound(res, status), ANIMATION_DURATION_MS - 50);
 
-    if (state.mode === 'bot' && state.engine.turn === state.botColor) {
-      scheduleBotMove();
-    }
+    animateMovePieces(res, () => {
+      renderAll();
+
+      if (status.over) {
+        showGameOverModal(status.reason === 'checkmate' ? 'Xeque-mate!' : 'Empate', status.label);
+        return;
+      }
+
+      if (state.mode === 'bot' && state.engine.turn === state.botColor) {
+        scheduleBotMove();
+      }
+    });
 
     return true;
   }
@@ -342,7 +502,8 @@
     state.botThinking = true;
     renderStatus();
 
-    const delay = state.botDifficulty === 'easy' ? 280 : state.botDifficulty === 'medium' ? 350 : 420;
+    // Pausa natural para o jogador acompanhar o próprio lance antes da resposta do bot
+    const delay = state.botDifficulty === 'easy' ? 480 : state.botDifficulty === 'medium' ? 560 : 620;
     state.botTimer = setTimeout(() => {
       state.botTimer = null;
       if (state.mode !== 'bot' || isGameOver()) {
@@ -423,7 +584,7 @@
     renderBoard();
   }
 
-  function renderBoard() {
+  function renderBoard(hiddenDestinations = null) {
     els.board.innerHTML = '';
     const lastEntry = state.engine.history[state.engine.history.length - 1];
     const lastMove = lastEntry ? lastEntry.move : null;
@@ -443,12 +604,15 @@
         sq.dataset.r = r;
         sq.dataset.c = c;
 
-        if (
-          lastMove &&
-          ((lastMove.from.r === r && lastMove.from.c === c) ||
-            (lastMove.to.r === r && lastMove.to.c === c))
-        ) {
-          sq.classList.add('last-move');
+        if (lastMove) {
+          if (lastMove.from.r === r && lastMove.from.c === c) {
+            sq.classList.add('last-move-from');
+          } else if (lastMove.to.r === r && lastMove.to.c === c) {
+            sq.classList.add('last-move-to');
+            if (state.justLandedKey === `${r},${c}`) {
+              sq.classList.add('just-landed');
+            }
+          }
         }
 
         if (state.selectedSquare && state.selectedSquare.r === r && state.selectedSquare.c === c) {
@@ -478,6 +642,9 @@
         if (piece) {
           const pieceEl = document.createElement('div');
           pieceEl.className = 'piece';
+          if (hiddenDestinations && hiddenDestinations.has(`${r},${c}`)) {
+            pieceEl.classList.add('hidden-during-anim');
+          }
           pieceEl.innerHTML = getPieceSVG(piece.color, piece.type);
 
           const draggable = canHumanMoveNow() && piece.color === state.engine.turn;
@@ -653,11 +820,29 @@
     els.movesList.scrollTop = els.movesList.scrollHeight;
   }
 
+  function renderLastMoveBadge() {
+    if (!els.lastMoveBadge) return;
+    const lastEntry = state.engine.history[state.engine.history.length - 1];
+    if (!lastEntry) {
+      els.lastMoveBadge.classList.add('hidden');
+      return;
+    }
+    const { move, san } = lastEntry;
+    const pieceName = PIECE_NAMES_PT[move.piece] || 'Peça';
+    const fromSq = toAlgebraic(move.from.r, move.from.c);
+    const toSq = toAlgebraic(move.to.r, move.to.c);
+    const side = move.color === 'w' ? 'Brancas' : 'Pretas';
+    els.lastMoveBadge.innerHTML = `<span>${side}: ${pieceName} (${fromSq} → ${toSq})</span><strong>${san}</strong>`;
+    els.lastMoveBadge.classList.remove('hidden');
+  }
+
   function renderAll() {
     renderBoard();
+    renderMoveArrow();
     renderPlayerBars();
     renderClocks();
     renderStatus();
+    renderLastMoveBadge();
     renderMovesList();
   }
 
