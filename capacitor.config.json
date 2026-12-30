@@ -3,6 +3,8 @@
   "appName": "Xadrez Web",
   "webDir": "www",
   "server": {
+    "url": "https://gabr1elvieira.github.io/chess-web/",
+    "cleartext": false,
     "androidScheme": "https"
   }
 }
