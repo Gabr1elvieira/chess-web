@@ -1,6 +1,6 @@
 /**
- * Controlador principal da interface do Xadrez Web.
- * Integra tabuleiro, clique/arrastar, modo local, bot IA, modo online (4 números) e relógio.
+ * Controlador principal do Xadrez Web (2 Seções: Tela Inicial + Tela do Tabuleiro).
+ * Suporta 2 jogadores locais, Bot IA, Online (código de 4 números), temas personalizados e Tela Cheia.
  */
 (function (global) {
   'use strict';
@@ -10,55 +10,52 @@
     OnlineManager, FILES, RANKS, toAlgebraic
   } = global.ChessApp;
 
-  const PIECE_NAMES_PT = {
-    p: 'Peão',
-    n: 'Cavalo',
-    b: 'Bispo',
-    r: 'Torre',
-    q: 'Rainha',
-    k: 'Rei'
-  };
-
   const ANIMATION_DURATION_MS = 280;
 
   const state = {
     engine: new ChessEngine(),
     mode: 'local', // 'local' | 'bot' | 'online'
-    orientation: 'w', // 'w' ou 'b' na parte inferior
-    selectedSquare: null, // { r, c }
+    screen: 'home', // 'home' | 'game'
+    orientation: 'w',
+    selectedSquare: null,
     legalMovesForSelected: [],
-    pendingPromotion: null, // { from, to }
-    gameOverOverride: null, // { title, reason } para desistência ou tempo esgotado
+    pendingPromotion: null,
+    gameOverOverride: null,
 
-    // Bot
     botColor: 'b',
     botDifficulty: 'medium',
     botThinking: false,
     botTimer: null,
 
-    // Online
     online: null,
-    onlineColor: null, // 'w' | 'b'
+    onlineColor: null,
     onlineReady: false,
 
     isAnimating: false,
-    justLandedKey: null,
 
-    // Relógio
     timeControlSeconds: 0,
     clocks: { w: 0, b: 0 },
     clockInterval: null,
     lastTick: null
   };
 
-  // Referências DOM
   const els = {
+    homeScreen: document.getElementById('homeScreen'),
+    gameScreen: document.getElementById('gameScreen'),
+    modeCards: document.querySelectorAll('.mode-card'),
+    timePills: document.querySelectorAll('.time-pill'),
+    themeSelect: document.getElementById('themeSelect'),
+    startGameBtn: document.getElementById('startGameBtn'),
+    backToMenuBtn: document.getElementById('backToMenuBtn'),
+
+    homeSoundBtn: document.getElementById('homeSoundBtn'),
+    soundToggleBtn: document.getElementById('soundToggleBtn'),
+    homeFullscreenBtn: document.getElementById('homeFullscreenBtn'),
+    fullscreenToggleBtn: document.getElementById('fullscreenToggleBtn'),
+
     board: document.getElementById('chessBoard'),
     animationLayer: document.getElementById('animationLayer'),
     lastMoveBadge: document.getElementById('lastMoveBadge'),
-    modeTabs: document.querySelectorAll('.mode-tab'),
-    themeSelect: document.getElementById('themeSelect'),
-    soundToggleBtn: document.getElementById('soundToggleBtn'),
 
     topPlayerBar: document.getElementById('topPlayerBar'),
     bottomPlayerBar: document.getElementById('bottomPlayerBar'),
@@ -86,12 +83,15 @@
     joinRoomBtn: document.getElementById('joinRoomBtn'),
     onlineStatus: document.getElementById('onlineStatus'),
 
-    timeControlSelect: document.getElementById('timeControlSelect'),
     newGameBtn: document.getElementById('newGameBtn'),
     undoBtn: document.getElementById('undoBtn'),
     flipBoardBtn: document.getElementById('flipBoardBtn'),
     resignBtn: document.getElementById('resignBtn'),
+    openHistoryBtn: document.getElementById('openHistoryBtn'),
+    closeHistoryBtn: document.getElementById('closeHistoryBtn'),
+    historyModal: document.getElementById('historyModal'),
     movesList: document.getElementById('movesList'),
+    movesListMobile: document.getElementById('movesListMobile'),
 
     promoModal: document.getElementById('promoModal'),
     promoChoices: document.getElementById('promoChoices'),
@@ -102,6 +102,47 @@
     rematchBtn: document.getElementById('rematchBtn'),
     closeGameOverBtn: document.getElementById('closeGameOverBtn')
   };
+
+  function showScreen(screenName) {
+    state.screen = screenName;
+    els.homeScreen.classList.toggle('hidden', screenName !== 'home');
+    els.gameScreen.classList.toggle('hidden', screenName !== 'game');
+    if (screenName === 'home') {
+      stopClock();
+      if (state.botTimer) {
+        clearTimeout(state.botTimer);
+        state.botTimer = null;
+      }
+      state.botThinking = false;
+    } else {
+      renderAll();
+    }
+  }
+
+  function updateFullscreenUI() {
+    const active = !!document.fullscreenElement || document.body.classList.contains('is-fullscreen');
+    if (els.homeFullscreenBtn) {
+      els.homeFullscreenBtn.textContent = active ? '✕ Sair Tela Cheia' : '⛶ Tela Cheia';
+    }
+    if (els.fullscreenToggleBtn) {
+      els.fullscreenToggleBtn.textContent = active ? '🗗' : '⛶';
+    }
+  }
+
+  function toggleFullscreen() {
+    const isNativeFS = !!document.fullscreenElement;
+    if (isNativeFS) {
+      document.exitFullscreen().catch(() => {});
+      document.body.classList.remove('is-fullscreen');
+      updateFullscreenUI();
+      return;
+    }
+    document.body.classList.toggle('is-fullscreen');
+    if (document.body.classList.contains('is-fullscreen') && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+    updateFullscreenUI();
+  }
 
   function formatTime(sec) {
     const clamped = Math.max(0, Math.ceil(sec));
@@ -146,7 +187,7 @@
         state.clocks[turn] = 0;
         renderClocks();
         stopClock();
-        const winner = turn === 'w' ? 'Pretas' : 'Brancas';
+        const winner = getThemeMeta().teams[turn === 'w' ? 'b' : 'w'];
         finishGameOverride('Tempo esgotado!', `${winner} venceram no tempo.`);
         return;
       }
@@ -197,6 +238,7 @@
           state.orientation = chosen;
           state.onlineReady = true;
           startNewGameState(true);
+          showScreen('game');
           state.online.send({
             type: 'init',
             hostColor: chosen,
@@ -210,9 +252,10 @@
           state.onlineColor = msg.hostColor === 'w' ? 'b' : 'w';
           state.orientation = state.onlineColor;
           state.timeControlSeconds = msg.timeControl || 0;
-          els.timeControlSelect.value = String(state.timeControlSeconds);
+          syncTimePillsUI();
           state.onlineReady = true;
           startNewGameState(true);
+          showScreen('game');
         } else if (msg.type === 'move') {
           executeMove(msg.from.r, msg.from.c, msg.to.r, msg.to.c, msg.promotion || 'q', true);
           if (msg.clocks) {
@@ -220,7 +263,7 @@
             renderClocks();
           }
         } else if (msg.type === 'resign') {
-          const winner = msg.color === 'w' ? 'Pretas' : 'Brancas';
+          const winner = getThemeMeta().teams[msg.color === 'w' ? 'b' : 'w'];
           finishGameOverride('Oponente desistiu!', `${winner} venceram a partida.`);
         } else if (msg.type === 'rematch') {
           state.onlineColor = state.onlineColor === 'w' ? 'b' : 'w';
@@ -245,7 +288,6 @@
     }
     state.botThinking = false;
     state.isAnimating = false;
-    state.justLandedKey = null;
     if (els.animationLayer) els.animationLayer.innerHTML = '';
     state.engine.reset();
     state.selectedSquare = null;
@@ -254,6 +296,7 @@
     state.gameOverOverride = null;
     els.promoModal.classList.add('hidden');
     els.gameOverModal.classList.add('hidden');
+    els.historyModal.classList.add('hidden');
 
     if (state.mode === 'bot') {
       const playerColor = els.botPlayerColor.value;
@@ -265,6 +308,7 @@
       state.orientation = state.onlineColor || 'w';
     }
 
+    els.undoBtn.disabled = state.mode === 'online';
     resetClocks();
     renderAll();
 
@@ -273,9 +317,8 @@
     }
   }
 
-  function switchMode(newMode) {
-    if (state.mode === newMode) return;
-    if (state.mode === 'online' && state.online) {
+  function selectModeOnHome(newMode) {
+    if (state.mode === 'online' && newMode !== 'online' && state.online) {
       state.online.disconnect(true);
       state.onlineReady = false;
       state.onlineColor = null;
@@ -284,15 +327,18 @@
     }
 
     state.mode = newMode;
-    els.modeTabs.forEach((btn) => {
+    els.modeCards.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === newMode);
     });
-
     els.botPanel.classList.toggle('hidden', newMode !== 'bot');
     els.onlinePanel.classList.toggle('hidden', newMode !== 'online');
-    els.undoBtn.disabled = newMode === 'online';
+    els.startGameBtn.classList.toggle('hidden', newMode === 'online');
+  }
 
-    startNewGameState();
+  function syncTimePillsUI() {
+    els.timePills.forEach((btn) => {
+      btn.classList.toggle('active', parseInt(btn.dataset.time, 10) === state.timeControlSeconds);
+    });
   }
 
   function finishGameOverride(title, reason) {
@@ -348,23 +394,12 @@
     if (move.isCastle) {
       const row = move.from.r;
       if (move.isCastle === 'K') {
-        animations.push({
-          from: { r: row, c: 7 },
-          to: { r: row, c: 5 },
-          color: move.color,
-          type: 'r'
-        });
+        animations.push({ from: { r: row, c: 7 }, to: { r: row, c: 5 }, color: move.color, type: 'r' });
       } else {
-        animations.push({
-          from: { r: row, c: 0 },
-          to: { r: row, c: 3 },
-          color: move.color,
-          type: 'r'
-        });
+        animations.push({ from: { r: row, c: 0 }, to: { r: row, c: 3 }, color: move.color, type: 'r' });
       }
     }
 
-    // Esconde temporariamente as peças no destino enquanto o clone desliza
     const hiddenDestinations = new Set(animations.map((a) => `${a.to.r},${a.to.c}`));
     state.isAnimating = true;
     renderBoard(hiddenDestinations);
@@ -384,7 +419,6 @@
       return { el, end };
     });
 
-    // Força reflow para garantir que a transição CSS rode suavemente
     void els.animationLayer.offsetWidth;
 
     requestAnimationFrame(() => {
@@ -396,13 +430,7 @@
     setTimeout(() => {
       els.animationLayer.innerHTML = '';
       state.isAnimating = false;
-      state.justLandedKey = `${move.to.r},${move.to.c}`;
       onComplete();
-      setTimeout(() => {
-        if (state.justLandedKey === `${move.to.r},${move.to.c}`) {
-          state.justLandedKey = null;
-        }
-      }, 480);
     }, ANIMATION_DURATION_MS);
   }
 
@@ -413,15 +441,11 @@
     state.selectedSquare = null;
     state.legalMovesForSelected = [];
 
-    // Inicia relógio após o primeiro lance
     startClockIfEnabled();
 
     const status = state.engine.getGameStatus();
-    if (status.over) {
-      stopClock();
-    }
+    if (status.over) stopClock();
 
-    // Envia para oponente online imediatamente para baixa latência
     if (state.mode === 'online' && !fromRemote && state.onlineReady) {
       state.online.send({
         type: 'move',
@@ -432,13 +456,12 @@
       });
     }
 
-    // Atualiza painéis e anima o deslizamento da peça
     renderPlayerBars();
     renderClocks();
     renderStatus();
+    renderLastMoveBadge();
     renderMovesList();
 
-    // Toca o som exatamente quando a peça encosta na casa de destino
     setTimeout(() => playMoveSound(res, status), ANIMATION_DURATION_MS - 50);
 
     animateMovePieces(res, () => {
@@ -449,7 +472,7 @@
         return;
       }
 
-      if (state.mode === 'bot' && state.engine.turn === state.botColor) {
+      if (state.mode === 'bot' && state.engine.turn === state.botColor && state.screen === 'game') {
         scheduleBotMove();
       }
     });
@@ -458,15 +481,14 @@
   }
 
   function scheduleBotMove() {
-    if (isGameOver()) return;
+    if (isGameOver() || state.screen !== 'game') return;
     state.botThinking = true;
     renderStatus();
 
-    // Pausa natural para o jogador acompanhar o próprio lance antes da resposta do bot
     const delay = state.botDifficulty === 'easy' ? 480 : state.botDifficulty === 'medium' ? 560 : 620;
     state.botTimer = setTimeout(() => {
       state.botTimer = null;
-      if (state.mode !== 'bot' || isGameOver()) {
+      if (state.mode !== 'bot' || isGameOver() || state.screen !== 'game') {
         state.botThinking = false;
         return;
       }
@@ -517,7 +539,6 @@
   function handleSquareClick(r, c) {
     if (!canHumanMoveNow()) return;
 
-    // Se já tem peça selecionada e clicou num destino válido
     if (state.selectedSquare) {
       const isTarget = state.legalMovesForSelected.some((m) => m.to.r === r && m.to.c === c);
       if (isTarget) {
@@ -532,7 +553,6 @@
       }
     }
 
-    // Seleciona nova peça da vez
     const piece = state.engine.board[r][c];
     if (piece && piece.color === state.engine.turn) {
       state.selectedSquare = { r, c };
@@ -569,9 +589,6 @@
             sq.classList.add('last-move-from');
           } else if (lastMove.to.r === r && lastMove.to.c === c) {
             sq.classList.add('last-move-to');
-            if (state.justLandedKey === `${r},${c}`) {
-              sq.classList.add('just-landed');
-            }
           }
         }
 
@@ -583,7 +600,6 @@
           sq.classList.add('in-check');
         }
 
-        // Coordenadas nas bordas
         if (vc === 0) {
           const rankSpan = document.createElement('span');
           rankSpan.className = 'coord-rank';
@@ -597,7 +613,6 @@
           sq.appendChild(fileSpan);
         }
 
-        // Peça
         const piece = state.engine.board[r][c];
         if (piece) {
           const pieceEl = document.createElement('div');
@@ -621,7 +636,6 @@
           sq.appendChild(pieceEl);
         }
 
-        // Indicador de lance legal
         const legalTarget = state.legalMovesForSelected.find((m) => m.to.r === r && m.to.c === c);
         if (legalTarget) {
           const indicator = document.createElement('div');
@@ -688,7 +702,6 @@
     els.topPlayerBar.classList.toggle('active-turn', activeTurn === topColor);
     els.bottomPlayerBar.classList.toggle('active-turn', activeTurn === bottomColor);
 
-    // Peças capturadas e vantagem material
     const cap = state.engine.getCapturedPieces();
     const renderCapRow = (el, color) => {
       el.innerHTML = '';
@@ -734,7 +747,7 @@
   }
 
   function renderStatus() {
-    els.statusBox.className = 'status-box';
+    els.statusBox.className = 'status-pill';
     if (state.gameOverOverride) {
       els.statusBox.classList.add('gameover');
       els.statusBox.textContent = `${state.gameOverOverride.title} ${state.gameOverOverride.reason}`;
@@ -763,25 +776,6 @@
     }
   }
 
-  function renderMovesList() {
-    const hist = state.engine.history;
-    if (hist.length === 0) {
-      els.movesList.innerHTML = '<div class="moves-empty">Nenhum lance realizado ainda.</div>';
-      return;
-    }
-    els.movesList.innerHTML = '';
-    for (let i = 0; i < hist.length; i += 2) {
-      const row = document.createElement('div');
-      row.className = 'move-row';
-      const num = Math.floor(i / 2) + 1;
-      const wSan = hist[i] ? hist[i].san : '';
-      const bSan = hist[i + 1] ? hist[i + 1].san : '';
-      row.innerHTML = `<span class="move-num">${num}.</span><span>${wSan}</span><span>${bSan}</span>`;
-      els.movesList.appendChild(row);
-    }
-    els.movesList.scrollTop = els.movesList.scrollHeight;
-  }
-
   function renderLastMoveBadge() {
     if (!els.lastMoveBadge) return;
     const lastEntry = state.engine.history[state.engine.history.length - 1];
@@ -797,6 +791,31 @@
     els.lastMoveBadge.innerHTML = `<span>${side}: ${pieceName} (${fromSq} → ${toSq})</span><strong>${san}</strong>`;
   }
 
+  function renderMovesListInto(container) {
+    if (!container) return;
+    const hist = state.engine.history;
+    if (hist.length === 0) {
+      container.innerHTML = '<div class="moves-empty">Nenhum lance realizado ainda.</div>';
+      return;
+    }
+    container.innerHTML = '';
+    for (let i = 0; i < hist.length; i += 2) {
+      const row = document.createElement('div');
+      row.className = 'move-row';
+      const num = Math.floor(i / 2) + 1;
+      const wSan = hist[i] ? hist[i].san : '';
+      const bSan = hist[i + 1] ? hist[i + 1].san : '';
+      row.innerHTML = `<span class="move-num">${num}.</span><span>${wSan}</span><span>${bSan}</span>`;
+      container.appendChild(row);
+    }
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function renderMovesList() {
+    renderMovesListInto(els.movesList);
+    renderMovesListInto(els.movesListMobile);
+  }
+
   function renderAll() {
     renderBoard();
     renderPlayerBars();
@@ -806,12 +825,64 @@
     renderMovesList();
   }
 
-  // Eventos da UI
+  function updateSoundUI() {
+    const on = Sound.isEnabled();
+    if (els.homeSoundBtn) els.homeSoundBtn.textContent = on ? '🔊 Som' : '🔇 Mudo';
+    if (els.soundToggleBtn) els.soundToggleBtn.textContent = on ? '🔊' : '🔇';
+  }
+
   function bindEvents() {
-    els.modeTabs.forEach((btn) => {
-      btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+    // Seção 1: escolha de modo
+    els.modeCards.forEach((btn) => {
+      btn.addEventListener('click', () => selectModeOnHome(btn.dataset.mode));
     });
 
+    // Seção 1: escolha de tempo
+    els.timePills.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.timeControlSeconds = parseInt(btn.dataset.time, 10) || 0;
+        syncTimePillsUI();
+      });
+    });
+
+    // Botão Iniciar Partida (Local ou Bot)
+    els.startGameBtn.addEventListener('click', () => {
+      state.botDifficulty = els.botDifficulty.value;
+      startNewGameState();
+      showScreen('game');
+    });
+
+    // Voltar para Tela Inicial
+    els.backToMenuBtn.addEventListener('click', () => {
+      if (state.mode === 'online' && state.online) {
+        state.online.disconnect(true);
+        state.onlineReady = false;
+        state.onlineColor = null;
+        els.roomCodeBox.classList.add('hidden');
+        setOnlineStatus('Crie uma sala para gerar um código de 4 números ou digite o código de um amigo.');
+      }
+      showScreen('home');
+    });
+
+    // Tela Cheia
+    if (els.homeFullscreenBtn) els.homeFullscreenBtn.addEventListener('click', toggleFullscreen);
+    if (els.fullscreenToggleBtn) els.fullscreenToggleBtn.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) {
+        document.body.classList.remove('is-fullscreen');
+      }
+      updateFullscreenUI();
+    });
+
+    // Som
+    const handleSoundToggle = () => {
+      Sound.setEnabled(!Sound.isEnabled());
+      updateSoundUI();
+    };
+    if (els.homeSoundBtn) els.homeSoundBtn.addEventListener('click', handleSoundToggle);
+    if (els.soundToggleBtn) els.soundToggleBtn.addEventListener('click', handleSoundToggle);
+
+    // Tema visual
     const applyTheme = (themeId) => {
       document.body.classList.remove('theme-wood', 'theme-blue', 'theme-batman-joker', 'theme-avengers');
       if (themeId !== 'emerald') {
@@ -819,12 +890,10 @@
       }
       setPieceTheme(themeId);
       try { localStorage.setItem('chess_web_theme', themeId); } catch (_) {}
-      renderAll();
+      if (state.screen === 'game') renderAll();
     };
 
     els.themeSelect.addEventListener('change', (e) => applyTheme(e.target.value));
-
-    // Restaura tema salvo
     try {
       const savedTheme = localStorage.getItem('chess_web_theme');
       if (savedTheme && els.themeSelect.querySelector(`option[value="${savedTheme}"]`)) {
@@ -833,26 +902,11 @@
       }
     } catch (_) {}
 
-    els.soundToggleBtn.addEventListener('click', () => {
-      const next = !Sound.isEnabled();
-      Sound.setEnabled(next);
-      els.soundToggleBtn.textContent = next ? '🔊 Som' : '🔇 Mudo';
-    });
-
     els.botDifficulty.addEventListener('change', (e) => {
       state.botDifficulty = e.target.value;
-      renderPlayerBars();
     });
 
-    els.botPlayerColor.addEventListener('change', () => {
-      if (state.mode === 'bot') startNewGameState();
-    });
-
-    els.timeControlSelect.addEventListener('change', (e) => {
-      state.timeControlSeconds = parseInt(e.target.value, 10) || 0;
-      resetClocks();
-    });
-
+    // Controles na Tela do Tabuleiro
     els.newGameBtn.addEventListener('click', () => {
       if (state.mode === 'online' && state.onlineReady) {
         state.online.send({ type: 'rematch' });
@@ -865,7 +919,7 @@
     });
 
     els.undoBtn.addEventListener('click', () => {
-      if (state.mode === 'online' || state.botThinking) return;
+      if (state.mode === 'online' || state.botThinking || state.isAnimating) return;
       if (state.engine.history.length === 0) return;
 
       state.gameOverOverride = null;
@@ -874,7 +928,6 @@
       state.legalMovesForSelected = [];
 
       if (state.mode === 'bot') {
-        // Desfaz o lance do bot + o do jogador
         state.engine.undo();
         if (state.engine.turn === state.botColor && state.engine.history.length > 0) {
           state.engine.undo();
@@ -892,23 +945,36 @@
 
     els.resignBtn.addEventListener('click', () => {
       if (isGameOver()) return;
+      const teams = getThemeMeta().teams;
       if (state.mode === 'online') {
         if (!state.onlineReady) return;
         state.online.send({ type: 'resign', color: state.onlineColor });
-        const winner = state.onlineColor === 'w' ? 'Pretas' : 'Brancas';
+        const winner = teams[state.onlineColor === 'w' ? 'b' : 'w'];
         finishGameOverride('Você desistiu.', `${winner} venceram a partida.`);
       } else if (state.mode === 'bot') {
-        const playerColor = state.botColor === 'w' ? 'b' : 'w';
-        const winner = playerColor === 'w' ? 'Pretas (Bot)' : 'Brancas (Bot)';
-        finishGameOverride('Você desistiu.', `${winner} venceram.`);
+        const winner = teams[state.botColor];
+        finishGameOverride('Você desistiu.', `Bot (${winner}) venceu.`);
       } else {
-        const loser = state.engine.turn === 'w' ? 'Brancas' : 'Pretas';
-        const winner = state.engine.turn === 'w' ? 'Pretas' : 'Brancas';
+        const loser = teams[state.engine.turn];
+        const winner = teams[state.engine.turn === 'w' ? 'b' : 'w'];
         finishGameOverride(`${loser} desistiram.`, `${winner} venceram a partida.`);
       }
     });
 
-    // Online: apenas 4 números no campo de código
+    // Histórico modal no Mobile/APK
+    if (els.openHistoryBtn) {
+      els.openHistoryBtn.addEventListener('click', () => {
+        renderMovesList();
+        els.historyModal.classList.remove('hidden');
+      });
+    }
+    if (els.closeHistoryBtn) {
+      els.closeHistoryBtn.addEventListener('click', () => {
+        els.historyModal.classList.add('hidden');
+      });
+    }
+
+    // Online (4 números)
     els.joinCodeInput.addEventListener('input', (e) => {
       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
     });
@@ -930,15 +996,12 @@
     });
 
     els.joinRoomBtn.addEventListener('click', () => {
-      const code = els.joinCodeInput.value;
       state.onlineReady = false;
-      state.online.joinRoom(code);
+      state.online.joinRoom(els.joinCodeInput.value);
     });
 
     els.joinCodeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        els.joinRoomBtn.click();
-      }
+      if (e.key === 'Enter') els.joinRoomBtn.click();
     });
 
     els.rematchBtn.addEventListener('click', () => {
@@ -951,8 +1014,9 @@
     });
   }
 
-  // Inicialização
   setupOnlineManager();
   bindEvents();
-  renderAll();
+  updateSoundUI();
+  updateFullscreenUI();
+  showScreen('home');
 })(window);
