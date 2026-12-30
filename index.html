@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xadrez Web — Local, Bot e Online</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">♔</span>
+      <span>Xadrez Web</span>
+    </div>
+
+    <nav class="mode-tabs" role="tablist" aria-label="Modo de jogo">
+      <button class="mode-tab active" data-mode="local">2 Jogadores</button>
+      <button class="mode-tab" data-mode="bot">Contra Bot</button>
+      <button class="mode-tab" data-mode="online">Online</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <select id="themeSelect" title="Tema do tabuleiro" aria-label="Tema do tabuleiro">
+        <option value="emerald">Tema Esmeralda</option>
+        <option value="wood">Tema Madeira</option>
+        <option value="blue">Tema Azul</option>
+      </select>
+      <button id="soundToggleBtn" class="icon-btn" title="Alternar som">🔊 Som</button>
+    </div>
+  </header>
+
+  <main class="app-layout">
+    <!-- Coluna do Tabuleiro -->
+    <section class="board-column">
+      <!-- Jogador de cima -->
+      <div id="topPlayerBar" class="player-bar">
+        <div class="player-info">
+          <div id="topAvatar" class="player-avatar black-avatar">♚</div>
+          <div class="player-meta">
+            <div id="topPlayerName" class="player-name">Pretas</div>
+            <div id="topCaptured" class="captured-row"></div>
+          </div>
+        </div>
+        <div id="topClock" class="clock-box hidden">05:00</div>
+      </div>
+
+      <!-- Tabuleiro 8x8 -->
+      <div class="board-wrapper">
+        <div id="chessBoard" class="chess-board" aria-label="Tabuleiro de xadrez"></div>
+      </div>
+
+      <!-- Jogador de baixo -->
+      <div id="bottomPlayerBar" class="player-bar active-turn">
+        <div class="player-info">
+          <div id="bottomAvatar" class="player-avatar white-avatar">♔</div>
+          <div class="player-meta">
+            <div id="bottomPlayerName" class="player-name">Brancas</div>
+            <div id="bottomCaptured" class="captured-row"></div>
+          </div>
+        </div>
+        <div id="bottomClock" class="clock-box hidden">05:00</div>
+      </div>
+    </section>
+
+    <!-- Painel Lateral -->
+    <aside class="sidebar">
+      <!-- Status da Partida -->
+      <div class="card">
+        <div class="card-title">Status da Partida</div>
+        <div id="statusBox" class="status-box">Vez das Brancas</div>
+      </div>
+
+      <!-- Configurações do Bot -->
+      <div id="botPanel" class="card bot-section hidden">
+        <div class="card-title">Configurações do Bot</div>
+        <div class="setting-row">
+          <label for="botDifficulty">Dificuldade</label>
+          <select id="botDifficulty">
+            <option value="easy">Fácil</option>
+            <option value="medium" selected>Médio</option>
+            <option value="hard">Difícil</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label for="botPlayerColor">Você joga de</label>
+          <select id="botPlayerColor">
+            <option value="w" selected>Brancas</option>
+            <option value="b">Pretas</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Painel Online (Código de 4 números) -->
+      <div id="onlinePanel" class="card online-section hidden">
+        <div class="card-title">Partida Online (Código de 4 números)</div>
+
+        <div class="setting-row">
+          <label for="hostColorSelect">Sua cor ao criar</label>
+          <select id="hostColorSelect">
+            <option value="w" selected>Brancas</option>
+            <option value="b">Pretas</option>
+            <option value="random">Aleatória</option>
+          </select>
+        </div>
+
+        <button id="createRoomBtn" class="btn btn-primary">Criar Sala</button>
+
+        <div id="roomCodeBox" class="room-code-display hidden">
+          <div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Código da Sala</div>
+            <div id="roomCodeValue" class="room-code-value">0000</div>
+          </div>
+          <button id="copyCodeBtn" class="btn btn-secondary">Copiar</button>
+        </div>
+
+        <div class="join-row">
+          <input
+            id="joinCodeInput"
+            class="join-input"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            maxlength="4"
+            placeholder="0000"
+            aria-label="Código de 4 números da sala"
+          />
+          <button id="joinRoomBtn" class="btn btn-secondary">Entrar</button>
+        </div>
+
+        <div id="onlineStatus" class="online-status-text">
+          Crie uma sala para gerar um código de 4 números ou digite o código de um amigo.
+        </div>
+      </div>
+
+      <!-- Relógio e Controles -->
+      <div class="card">
+        <div class="card-title">Controles</div>
+        <div class="setting-row">
+          <label for="timeControlSelect">Relógio</label>
+          <select id="timeControlSelect">
+            <option value="0" selected>Sem limite</option>
+            <option value="180">3 min (Blitz)</option>
+            <option value="300">5 min (Blitz)</option>
+            <option value="600">10 min (Rápida)</option>
+          </select>
+        </div>
+
+        <div class="actions-grid" style="margin-top: 10px;">
+          <button id="newGameBtn" class="btn btn-primary">Nova Partida</button>
+          <button id="undoBtn" class="btn btn-secondary">Desfazer</button>
+          <button id="flipBoardBtn" class="btn btn-secondary">Girar Tabuleiro</button>
+          <button id="resignBtn" class="btn btn-danger">Desistir</button>
+        </div>
+      </div>
+
+      <!-- Histórico de Lances -->
+      <div class="card">
+        <div class="card-title">Histórico de Lances</div>
+        <div id="movesList" class="moves-list">
+          <div class="moves-empty">Nenhum lance realizado ainda.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal de Promoção -->
+  <div id="promoModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Escolher promoção">
+    <div class="modal-card">
+      <h3>Escolha a peça de promoção</h3>
+      <div id="promoChoices" class="promo-choices"></div>
+    </div>
+  </div>
+
+  <!-- Modal de Fim de Jogo -->
+  <div id="gameOverModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Fim de jogo">
+    <div class="modal-card">
+      <h3 id="gameOverTitle">Fim de Jogo</h3>
+      <p id="gameOverReason" style="color: var(--text-muted); font-size: 0.95rem;"></p>
+      <div class="gameover-actions">
+        <button id="rematchBtn" class="btn btn-primary">Jogar Novamente</button>
+        <button id="closeGameOverBtn" class="btn btn-secondary">Ver Tabuleiro</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PeerJS para conexão Online P2P (opcional se offline) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/chess-engine.js"></script>
+  <script src="js/chess-ai.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/pieces.js"></script>
+  <script src="js/multiplayer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
