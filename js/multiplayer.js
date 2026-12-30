@@ -1,28 +1,43 @@
 /**
  * Módulo de Multiplayer Online com código curto de 4 números aleatórios.
- * Usa WebRTC P2P via PeerJS (para jogar pela internet sem backend)
- * e também suporta BroadcastChannel (para testar em 2 abas no mesmo navegador).
+ * Usa WebSocket Seguro (MQTT sobre WSS) com failover automático entre brokers públicos,
+ * funcionando perfeitamente em APK Android, 4G/5G, Wi-Fi e navegadores sem travar em NAT.
+ * Também mantém BroadcastChannel para testes instantâneos entre 2 abas no mesmo dispositivo.
  */
 (function (global) {
   'use strict';
 
-  const PEER_PREFIX = 'agy-chess-v1-';
+  const TOPIC_PREFIX = 'agy-chess-v2/room/';
+  const BC_PREFIX = 'agy-chess-v2-bc-';
+
+  const WSS_BROKERS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt'
+  ];
 
   function generate4DigitCode() {
     return String(Math.floor(1000 + Math.random() * 9000));
   }
 
+  function randomId(prefix) {
+    return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
   class OnlineManager {
     constructor(callbacks = {}) {
       this.callbacks = callbacks;
-      this.peer = null;
-      this.conn = null;
+      this.client = null;
       this.bc = null;
-      this.transport = null; // 'peer' | 'bc'
+      this.transport = null; // 'wss' | 'bc'
       this.role = null; // 'host' | 'guest'
       this.roomCode = null;
+      this.topic = null;
+      this.clientId = null;
+      this.opponentId = null;
       this.connected = false;
       this.destroyed = false;
+      this.joinRetryInterval = null;
+      this.joinTimeout = null;
     }
 
     emit(event, payload) {
@@ -31,20 +46,33 @@
       }
     }
 
+    _clearTimers() {
+      if (this.joinRetryInterval) {
+        clearInterval(this.joinRetryInterval);
+        this.joinRetryInterval = null;
+      }
+      if (this.joinTimeout) {
+        clearTimeout(this.joinTimeout);
+        this.joinTimeout = null;
+      }
+    }
+
     disconnect(silent = false) {
+      if (this.connected && !this.destroyed) {
+        try { this.send({ type: 'leave' }); } catch (_) {}
+      }
+      this._clearTimers();
       this.destroyed = true;
       this.connected = false;
       this.transport = null;
       this.role = null;
       this.roomCode = null;
+      this.topic = null;
+      this.opponentId = null;
 
-      if (this.conn) {
-        try { this.conn.close(); } catch (_) {}
-        this.conn = null;
-      }
-      if (this.peer) {
-        try { this.peer.destroy(); } catch (_) {}
-        this.peer = null;
+      if (this.client) {
+        try { this.client.end(true); } catch (_) {}
+        this.client = null;
       }
       if (this.bc) {
         try { this.bc.close(); } catch (_) {}
@@ -55,107 +83,196 @@
       }
     }
 
-    createRoom(options = {}) {
-      this.disconnect(true);
-      this.destroyed = false;
-      this.role = 'host';
-      this.hostOptions = options;
-      this._tryCreateWithCode(generate4DigitCode(), 0);
-    }
-
-    _tryCreateWithCode(code, attempt) {
+    _connectBroker(brokerIndex, onReady, onAllFailed) {
       if (this.destroyed) return;
-      this.roomCode = code;
-
-      // 1) Canal local para 2 abas no mesmo navegador
-      if (typeof BroadcastChannel !== 'undefined') {
-        try {
-          if (this.bc) this.bc.close();
-          this.bc = new BroadcastChannel(PEER_PREFIX + 'bc-' + code);
-          this.bc.onmessage = (ev) => {
-            const msg = ev.data;
-            if (!msg || msg._from === 'host') return;
-            if (msg.type === 'bc_join' && !this.connected) {
-              this.connected = true;
-              this.transport = 'bc';
-              this.bc.postMessage({ type: 'bc_accepted', _from: 'host' });
-              this.emit('onStatus', {
-                state: 'connected',
-                code: this.roomCode,
-                message: `Oponente conectado na sala ${this.roomCode}!`
-              });
-              this.emit('onConnected', { role: 'host', code: this.roomCode });
-              return;
-            }
-            if (this.transport === 'bc') {
-              this.emit('onMessage', msg);
-            }
-          };
-        } catch (_) {
-          this.bc = null;
-        }
-      }
-
-      // 2) WebRTC P2P via PeerJS
-      if (typeof global.Peer === 'undefined') {
-        this.emit('onRoomCreated', { code: this.roomCode });
-        this.emit('onStatus', {
-          state: 'waiting',
-          code: this.roomCode,
-          message: `Sala ${this.roomCode} criada (modo local entre abas — PeerJS indisponível offline).`
-        });
+      if (typeof global.mqtt === 'undefined' || brokerIndex >= WSS_BROKERS.length) {
+        onAllFailed();
         return;
       }
 
+      const url = WSS_BROKERS[brokerIndex];
+      let settled = false;
+
+      const client = global.mqtt.connect(url, {
+        clientId: this.clientId,
+        clean: true,
+        connectTimeout: 5000,
+        reconnectPeriod: 0
+      });
+      this.client = client;
+
+      const fallbackTimer = setTimeout(() => {
+        if (!settled && !this.destroyed) {
+          settled = true;
+          try { client.end(true); } catch (_) {}
+          this._connectBroker(brokerIndex + 1, onReady, onAllFailed);
+        }
+      }, 5500);
+
+      client.on('connect', () => {
+        if (settled || this.destroyed) {
+          clearTimeout(fallbackTimer);
+          try { client.end(true); } catch (_) {}
+          return;
+        }
+        settled = true;
+        clearTimeout(fallbackTimer);
+
+        client.subscribe(this.topic, { qos: 0 }, (err) => {
+          if (err || this.destroyed) {
+            try { client.end(true); } catch (_) {}
+            this._connectBroker(brokerIndex + 1, onReady, onAllFailed);
+            return;
+          }
+          onReady(client);
+        });
+      });
+
+      client.on('message', (_topic, payload) => {
+        if (this.destroyed) return;
+        let msg = null;
+        try {
+          msg = JSON.parse(payload.toString());
+        } catch (_) {
+          return;
+        }
+        if (!msg || msg.senderId === this.clientId) return;
+        this._handleIncoming(msg, 'wss');
+      });
+
+      client.on('error', () => {
+        if (!settled && !this.destroyed) {
+          settled = true;
+          clearTimeout(fallbackTimer);
+          try { client.end(true); } catch (_) {}
+          this._connectBroker(brokerIndex + 1, onReady, onAllFailed);
+        }
+      });
+
+      client.on('close', () => {
+        if (settled && this.connected && this.transport === 'wss' && !this.destroyed) {
+          this.connected = false;
+          this.emit('onDisconnected', 'Conexão perdida com o servidor online.');
+        }
+      });
+    }
+
+    _setupBroadcastChannel(code) {
+      if (typeof BroadcastChannel === 'undefined') return;
+      try {
+        this.bc = new BroadcastChannel(BC_PREFIX + code);
+        this.bc.onmessage = (ev) => {
+          const msg = ev.data;
+          if (!msg || msg.senderId === this.clientId || this.destroyed) return;
+          this._handleIncoming(msg, 'bc');
+        };
+      } catch (_) {
+        this.bc = null;
+      }
+    }
+
+    _publishRaw(msg, via) {
+      const data = { ...msg, senderId: this.clientId };
+      if ((via === 'wss' || via === 'both') && this.client && this.client.connected) {
+        this.client.publish(this.topic, JSON.stringify(data), { qos: 0 });
+      }
+      if ((via === 'bc' || via === 'both') && this.bc) {
+        try { this.bc.postMessage(data); } catch (_) {}
+      }
+    }
+
+    _handleIncoming(msg, via) {
+      if (msg.type === 'join_request' && this.role === 'host') {
+        if (this.connected) {
+          if (msg.senderId !== this.opponentId) {
+            this._publishRaw({ type: 'room_full', targetId: msg.senderId }, via);
+          }
+          return;
+        }
+        this.connected = true;
+        this.transport = via;
+        this.opponentId = msg.senderId;
+        this._publishRaw({ type: 'join_accept', targetId: msg.senderId }, via);
+        this.emit('onStatus', {
+          state: 'connected',
+          code: this.roomCode,
+          message: `Oponente conectado na sala ${this.roomCode}!`
+        });
+        this.emit('onConnected', { role: 'host', code: this.roomCode });
+        return;
+      }
+
+      if (msg.type === 'room_full' && this.role === 'guest' && msg.targetId === this.clientId) {
+        this._clearTimers();
+        this.emit('onError', 'Esta sala já está cheia.');
+        this.disconnect(true);
+        return;
+      }
+
+      if (msg.type === 'join_accept' && this.role === 'guest' && msg.targetId === this.clientId) {
+        if (this.connected) return;
+        this._clearTimers();
+        this.connected = true;
+        this.transport = via;
+        this.opponentId = msg.senderId;
+        this.emit('onStatus', {
+          state: 'connected',
+          code: this.roomCode,
+          message: `Conectado à sala ${this.roomCode}!`
+        });
+        this.emit('onConnected', { role: 'guest', code: this.roomCode });
+        return;
+      }
+
+      if (msg.type === 'leave') {
+        if (this.connected && (!this.opponentId || msg.senderId === this.opponentId)) {
+          this.connected = false;
+          this.emit('onDisconnected', 'O oponente saiu da sala.');
+        }
+        return;
+      }
+
+      // Mensagens de jogo (init, move, resign, rematch)
+      if (this.connected && via === this.transport) {
+        if (this.opponentId && msg.senderId !== this.opponentId) return;
+        this.emit('onMessage', msg);
+      }
+    }
+
+    createRoom() {
+      this.disconnect(true);
+      this.destroyed = false;
+      this.role = 'host';
+      this.roomCode = generate4DigitCode();
+      this.topic = TOPIC_PREFIX + this.roomCode;
+      this.clientId = randomId('host');
+
+      this._setupBroadcastChannel(this.roomCode);
+
+      this.emit('onRoomCreated', { code: this.roomCode });
       this.emit('onStatus', {
         state: 'connecting',
         code: this.roomCode,
-        message: `Criando sala ${this.roomCode}...`
+        message: `Conectando sala ${this.roomCode}...`
       });
 
-      const peer = new global.Peer(PEER_PREFIX + code, { debug: 0 });
-      this.peer = peer;
-
-      peer.on('open', () => {
-        if (this.destroyed) return;
-        this.emit('onRoomCreated', { code: this.roomCode });
-        this.emit('onStatus', {
-          state: 'waiting',
-          code: this.roomCode,
-          message: `Sala ${this.roomCode} pronta! Compartilhe o código de 4 números.`
-        });
-      });
-
-      peer.on('connection', (conn) => {
-        if (this.destroyed) {
-          conn.close();
-          return;
-        }
-        if (this.connected) {
-          conn.on('open', () => {
-            conn.send({ type: 'room_full' });
-            setTimeout(() => conn.close(), 200);
+      this._connectBroker(
+        0,
+        () => {
+          this.emit('onStatus', {
+            state: 'waiting',
+            code: this.roomCode,
+            message: `Sala ${this.roomCode} pronta! Compartilhe os 4 números com seu amigo.`
           });
-          return;
+        },
+        () => {
+          this.emit('onStatus', {
+            state: 'waiting',
+            code: this.roomCode,
+            message: `Sala ${this.roomCode} ativa apenas entre abas locais (sem acesso à internet).`
+          });
         }
-        this._bindPeerConnection(conn);
-      });
-
-      peer.on('error', (err) => {
-        if (this.destroyed) return;
-        if (err && err.type === 'unavailable-id' && attempt < 5) {
-          try { peer.destroy(); } catch (_) {}
-          this._tryCreateWithCode(generate4DigitCode(), attempt + 1);
-          return;
-        }
-        // Mantém BroadcastChannel ativo mesmo se o servidor PeerJS falhar
-        this.emit('onRoomCreated', { code: this.roomCode });
-        this.emit('onStatus', {
-          state: 'waiting',
-          code: this.roomCode,
-          message: `Sala ${this.roomCode} ativa (rede P2P indisponível; funciona entre abas locais).`
-        });
-      });
+      );
     }
 
     joinRoom(rawCode) {
@@ -169,135 +286,60 @@
       this.destroyed = false;
       this.role = 'guest';
       this.roomCode = code;
+      this.topic = TOPIC_PREFIX + code;
+      this.clientId = randomId('guest');
+
+      this._setupBroadcastChannel(code);
 
       this.emit('onStatus', {
         state: 'connecting',
         code,
-        message: `Conectando à sala ${code}...`
+        message: `Entrando na sala ${code}...`
       });
 
-      // 1) Tenta primeiro BroadcastChannel (instantâneo entre abas do mesmo PC)
-      if (typeof BroadcastChannel !== 'undefined') {
-        try {
-          this.bc = new BroadcastChannel(PEER_PREFIX + 'bc-' + code);
-          this.bc.onmessage = (ev) => {
-            const msg = ev.data;
-            if (!msg || msg._from === 'guest') return;
-            if (msg.type === 'bc_accepted' && !this.connected) {
-              this.connected = true;
-              this.transport = 'bc';
-              if (this.peer) {
-                try { this.peer.destroy(); } catch (_) {}
-                this.peer = null;
-              }
-              this.emit('onStatus', {
-                state: 'connected',
-                code,
-                message: `Conectado à sala ${code}!`
-              });
-              this.emit('onConnected', { role: 'guest', code });
-              return;
-            }
-            if (this.transport === 'bc') {
-              this.emit('onMessage', msg);
-            }
-          };
-          this.bc.postMessage({ type: 'bc_join', _from: 'guest' });
-        } catch (_) {
-          this.bc = null;
-        }
-      }
+      // Tenta instantaneamente via BroadcastChannel (2 abas locais)
+      this._publishRaw({ type: 'join_request' }, 'bc');
 
-      // 2) Conecta via PeerJS WebRTC
-      if (typeof global.Peer === 'undefined') {
-        setTimeout(() => {
-          if (!this.connected && !this.destroyed) {
-            this.emit('onError', 'Não foi possível conectar. Verifique sua internet ou o código de 4 números.');
+      const startJoinLoop = () => {
+        if (this.destroyed || this.connected) return;
+        this._publishRaw({ type: 'join_request' }, 'both');
+        this.joinRetryInterval = setInterval(() => {
+          if (this.destroyed || this.connected) {
+            this._clearTimers();
+            return;
           }
+          this._publishRaw({ type: 'join_request' }, 'both');
         }, 1200);
-        return;
-      }
+      };
 
-      const peer = new global.Peer({ debug: 0 });
-      this.peer = peer;
-
-      const timeoutId = setTimeout(() => {
+      this.joinTimeout = setTimeout(() => {
         if (!this.connected && !this.destroyed) {
-          this.emit('onError', `Tempo esgotado. Sala ${code} não encontrada.`);
+          this._clearTimers();
+          this.emit('onError', `Sala ${code} não encontrada. Peça para seu amigo manter a tela da sala aberta e confira os 4 números.`);
           this.disconnect(true);
         }
-      }, 12000);
+      }, 15000);
 
-      peer.on('open', () => {
-        if (this.destroyed || this.connected) {
-          clearTimeout(timeoutId);
-          return;
+      this._connectBroker(
+        0,
+        () => startJoinLoop(),
+        () => {
+          // Se falhar rede, aguarda breve tempo pelo BroadcastChannel
+          setTimeout(() => {
+            if (!this.connected && !this.destroyed) {
+              this._clearTimers();
+              this.emit('onError', 'Sem conexão com o servidor online. Verifique sua internet.');
+              this.disconnect(true);
+            }
+          }, 1500);
         }
-        const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-        this._bindPeerConnection(conn, timeoutId);
-      });
-
-      peer.on('error', (err) => {
-        if (this.destroyed || this.connected) return;
-        clearTimeout(timeoutId);
-        const msg =
-          err && err.type === 'peer-unavailable'
-            ? `Sala ${code} não encontrada. Confira os 4 números.`
-            : 'Erro na conexão online. Tente novamente.';
-        this.emit('onError', msg);
-        this.disconnect(true);
-      });
-    }
-
-    _bindPeerConnection(conn, timeoutId) {
-      this.conn = conn;
-
-      conn.on('open', () => {
-        if (timeoutId) clearTimeout(timeoutId);
-        if (this.destroyed || this.connected) return;
-        this.connected = true;
-        this.transport = 'peer';
-        this.emit('onStatus', {
-          state: 'connected',
-          code: this.roomCode,
-          message: `Conectado à sala ${this.roomCode}!`
-        });
-        this.emit('onConnected', { role: this.role, code: this.roomCode });
-      });
-
-      conn.on('data', (data) => {
-        if (this.destroyed) return;
-        if (data && data.type === 'room_full') {
-          this.emit('onError', 'Esta sala já está cheia.');
-          this.disconnect(true);
-          return;
-        }
-        this.emit('onMessage', data);
-      });
-
-      conn.on('close', () => {
-        if (this.destroyed) return;
-        this.connected = false;
-        this.emit('onDisconnected', 'O oponente desconectou da sala.');
-      });
-
-      conn.on('error', () => {
-        if (this.destroyed) return;
-        this.emit('onDisconnected', 'Conexão perdida com o oponente.');
-      });
+      );
     }
 
     send(data) {
-      if (!this.connected) return false;
-      if (this.transport === 'peer' && this.conn && this.conn.open) {
-        this.conn.send(data);
-        return true;
-      }
-      if (this.transport === 'bc' && this.bc) {
-        this.bc.postMessage({ ...data, _from: this.role });
-        return true;
-      }
-      return false;
+      if (!this.connected || !this.transport) return false;
+      this._publishRaw(data, this.transport);
+      return true;
     }
   }
 
