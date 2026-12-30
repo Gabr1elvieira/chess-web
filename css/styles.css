@@ -34,6 +34,41 @@ body.theme-blue {
   --sq-coord-dark: #dee3e6;
 }
 
+body.theme-batman-joker {
+  --bg-main: #090a10;
+  --bg-panel: #131522;
+  --bg-card: #1b1e30;
+  --bg-hover: #262a42;
+  --border: #2f344d;
+  --accent: #f5c518;
+  --accent-hover: #d4a70d;
+  --sq-light: #4b5263;
+  --sq-dark: #232734;
+  --sq-coord-light: #cbd5e1;
+  --sq-coord-dark: #f5c518;
+  background: radial-gradient(circle at top, #1f1635 0%, #090a10 68%);
+}
+
+body.theme-batman-joker .mode-tab.active,
+body.theme-batman-joker .btn-primary {
+  color: #11131a;
+}
+
+body.theme-avengers {
+  --bg-main: #070e1b;
+  --bg-panel: #101b2e;
+  --bg-card: #172640;
+  --bg-hover: #203457;
+  --border: #283f66;
+  --accent: #dc2626;
+  --accent-hover: #b91c1c;
+  --sq-light: #cfd9e8;
+  --sq-dark: #455c7d;
+  --sq-coord-light: #354966;
+  --sq-coord-dark: #e2e8f0;
+  background: radial-gradient(circle at top, #1b2847 0%, #070e1b 68%);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
