@@ -35,7 +35,8 @@
    */
   function statuette3D({ id, baseTop, baseSide, baseRim, aura, badgeBg, badgeFg, type, figure }) {
     const glyph = ROLE_GLYPH[type] || '';
-    return `<svg viewBox="0 0 80 96" xmlns="http://www.w3.org/2000/svg">
+    // ViewBox quadrado 96x96 calculado pela maior peça (Hela/Batman/Espantalho) com folga uniforme
+    return `<svg viewBox="0 0 96 96" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="ped_${id}" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stop-color="${baseSide}" />
@@ -53,23 +54,25 @@
         </linearGradient>
       </defs>
 
-      <!-- Aura sutil de estúdio atrás da estatueta -->
-      <ellipse cx="40" cy="46" rx="32" ry="34" fill="url(#aura_${id})" />
+      <g transform="translate(8, 0)">
+        <!-- Aura sutil de estúdio atrás da estatueta -->
+        <ellipse cx="40" cy="46" rx="32" ry="34" fill="url(#aura_${id})" />
 
-      <!-- Sombra de contato da base -->
-      <ellipse cx="40" cy="87" rx="30" ry="7.5" fill="rgba(0,0,0,0.52)" />
+        <!-- Sombra de contato da base -->
+        <ellipse cx="40" cy="87" rx="30" ry="7.5" fill="rgba(0,0,0,0.52)" />
 
-      <!-- Pedestal 3D de xadrez (cilindro chanfrado) -->
-      <path d="M12 76 L15 84 C15 89 65 89 65 84 L68 76 Z" fill="url(#ped_${id})" stroke="${baseRim}" stroke-width="1.4" />
-      <ellipse cx="40" cy="76" rx="28" ry="8.5" fill="${baseTop}" stroke="${baseRim}" stroke-width="1.8" />
-      <ellipse cx="40" cy="75.5" rx="21" ry="5.2" fill="${baseSide}" stroke="${baseRim}" stroke-width="0.9" opacity="0.85" />
+        <!-- Pedestal 3D de xadrez (cilindro chanfrado) -->
+        <path d="M12 76 L15 84 C15 89 65 89 65 84 L68 76 Z" fill="url(#ped_${id})" stroke="${baseRim}" stroke-width="1.4" />
+        <ellipse cx="40" cy="76" rx="28" ry="8.5" fill="${baseTop}" stroke="${baseRim}" stroke-width="1.8" />
+        <ellipse cx="40" cy="75.5" rx="21" ry="5.2" fill="${baseSide}" stroke="${baseRim}" stroke-width="0.9" opacity="0.85" />
 
-      <!-- Estatueta 3D em pé -->
-      <g>${figure}</g>
+        <!-- Estatueta 3D em pé -->
+        <g>${figure}</g>
 
-      <!-- Selo discreto do tipo de peça na base -->
-      <circle cx="63" cy="80" r="11" fill="${badgeBg}" stroke="${baseRim}" stroke-width="1.8" />
-      <text x="63" y="84.5" text-anchor="middle" font-size="13.5" font-weight="700" fill="${badgeFg}" font-family="Segoe UI Symbol, Arial, sans-serif">${glyph}</text>
+        <!-- Selo discreto do tipo de peça na base -->
+        <circle cx="63" cy="80" r="11" fill="${badgeBg}" stroke="${baseRim}" stroke-width="1.8" />
+        <text x="63" y="84.5" text-anchor="middle" font-size="13.5" font-weight="700" fill="${badgeFg}" font-family="Segoe UI Symbol, Arial, sans-serif">${glyph}</text>
+      </g>
     </svg>`;
   }
 
