@@ -53,12 +53,10 @@
 
   // Referências DOM
   const els = {
-    boardStage: document.getElementById('boardStage'),
     board: document.getElementById('chessBoard'),
     animationLayer: document.getElementById('animationLayer'),
     lastMoveBadge: document.getElementById('lastMoveBadge'),
     modeTabs: document.querySelectorAll('.mode-tab'),
-    viewToggleBtn: document.getElementById('viewToggleBtn'),
     themeSelect: document.getElementById('themeSelect'),
     soundToggleBtn: document.getElementById('soundToggleBtn'),
 
@@ -814,30 +812,6 @@
     els.modeTabs.forEach((btn) => {
       btn.addEventListener('click', () => switchMode(btn.dataset.mode));
     });
-
-    // Alternador Vista 3D / Vista 2D
-    let is3DView = true;
-    const applyViewMode = (enable3D) => {
-      is3DView = !!enable3D;
-      if (els.boardStage) {
-        els.boardStage.classList.toggle('is-3d', is3DView);
-      }
-      if (els.viewToggleBtn) {
-        els.viewToggleBtn.textContent = is3DView ? '🎲 Vista 3D' : '📐 Vista 2D';
-      }
-      try { localStorage.setItem('chess_web_view_3d', is3DView ? '1' : '0'); } catch (_) {}
-    };
-
-    if (els.viewToggleBtn) {
-      els.viewToggleBtn.addEventListener('click', () => applyViewMode(!is3DView));
-    }
-
-    try {
-      const saved3D = localStorage.getItem('chess_web_view_3d');
-      applyViewMode(saved3D === null ? true : saved3D === '1');
-    } catch (_) {
-      applyViewMode(true);
-    }
 
     const applyTheme = (themeId) => {
       document.body.classList.remove('theme-wood', 'theme-blue', 'theme-batman-joker', 'theme-avengers');
