@@ -47,6 +47,8 @@
       <!-- Tabuleiro 8x8 -->
       <div class="board-wrapper">
         <div id="chessBoard" class="chess-board" aria-label="Tabuleiro de xadrez"></div>
+        <svg id="moveArrowLayer" class="move-arrow-layer" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        <div id="animationLayer" class="animation-layer" aria-hidden="true"></div>
       </div>
 
       <!-- Jogador de baixo -->
@@ -68,6 +70,7 @@
       <div class="card">
         <div class="card-title">Status da Partida</div>
         <div id="statusBox" class="status-box">Vez das Brancas</div>
+        <div id="lastMoveBadge" class="last-move-badge hidden"></div>
       </div>
 
       <!-- Configurações do Bot -->
