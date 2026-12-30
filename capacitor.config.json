@@ -1,0 +1,8 @@
+{
+  "appId": "com.gabr1elvieira.chessweb",
+  "appName": "Xadrez Web",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
