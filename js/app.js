@@ -5,7 +5,10 @@
 (function (global) {
   'use strict';
 
-  const { ChessEngine, AI, Sound, getPieceSVG, OnlineManager, FILES, RANKS, toAlgebraic } = global.ChessApp;
+  const {
+    ChessEngine, AI, Sound, getPieceSVG, setPieceTheme, getThemeMeta, getPieceLabel,
+    OnlineManager, FILES, RANKS, toAlgebraic
+  } = global.ChessApp;
 
   const PIECE_NAMES_PT = {
     p: 'Peão',
@@ -596,6 +599,7 @@
         if (piece) {
           const pieceEl = document.createElement('div');
           pieceEl.className = 'piece';
+          pieceEl.title = getPieceLabel(piece.color, piece.type);
           if (hiddenDestinations && hiddenDestinations.has(`${r},${c}`)) {
             pieceEl.classList.add('hidden-during-anim');
           }
@@ -650,31 +654,32 @@
   function renderPlayerBars() {
     const bottomColor = state.orientation;
     const topColor = bottomColor === 'w' ? 'b' : 'w';
+    const themeMeta = getThemeMeta();
 
     const getName = (color) => {
-      const colorName = color === 'w' ? 'Brancas' : 'Pretas';
-      if (state.mode === 'local') return `Jogador (${colorName})`;
+      const teamName = themeMeta.teams[color];
+      if (state.mode === 'local') return teamName;
       if (state.mode === 'bot') {
         if (color === state.botColor) {
           const diffMap = { easy: 'Fácil', medium: 'Médio', hard: 'Difícil' };
-          return `Bot — ${diffMap[state.botDifficulty]} (${colorName})`;
+          return `Bot (${diffMap[state.botDifficulty]}) — ${teamName}`;
         }
-        return `Você (${colorName})`;
+        return `Você — ${teamName}`;
       }
       if (state.mode === 'online') {
-        if (!state.onlineReady) return colorName;
-        return color === state.onlineColor ? `Você (${colorName})` : `Oponente Online (${colorName})`;
+        if (!state.onlineReady) return teamName;
+        return color === state.onlineColor ? `Você — ${teamName}` : `Oponente — ${teamName}`;
       }
-      return colorName;
+      return teamName;
     };
 
     els.topPlayerName.textContent = getName(topColor);
     els.bottomPlayerName.textContent = getName(bottomColor);
 
     els.topAvatar.className = 'player-avatar ' + (topColor === 'w' ? 'white-avatar' : 'black-avatar');
-    els.topAvatar.textContent = topColor === 'w' ? '♔' : '♚';
+    els.topAvatar.textContent = themeMeta.avatars[topColor];
     els.bottomAvatar.className = 'player-avatar ' + (bottomColor === 'w' ? 'white-avatar' : 'black-avatar');
-    els.bottomAvatar.textContent = bottomColor === 'w' ? '♔' : '♚';
+    els.bottomAvatar.textContent = themeMeta.avatars[bottomColor];
 
     const activeTurn = !isGameOver() ? state.engine.turn : null;
     els.topPlayerBar.classList.toggle('active-turn', activeTurn === topColor);
@@ -782,10 +787,10 @@
       return;
     }
     const { move, san } = lastEntry;
-    const pieceName = PIECE_NAMES_PT[move.piece] || 'Peça';
+    const pieceName = getPieceLabel(move.color, move.piece);
     const fromSq = toAlgebraic(move.from.r, move.from.c);
     const toSq = toAlgebraic(move.to.r, move.to.c);
-    const side = move.color === 'w' ? 'Brancas' : 'Pretas';
+    const side = getThemeMeta().teams[move.color];
     els.lastMoveBadge.innerHTML = `<span>${side}: ${pieceName} (${fromSq} → ${toSq})</span><strong>${san}</strong>`;
     els.lastMoveBadge.classList.remove('hidden');
   }
@@ -805,11 +810,26 @@
       btn.addEventListener('click', () => switchMode(btn.dataset.mode));
     });
 
-    els.themeSelect.addEventListener('change', (e) => {
-      document.body.classList.remove('theme-wood', 'theme-blue');
-      if (e.target.value === 'wood') document.body.classList.add('theme-wood');
-      if (e.target.value === 'blue') document.body.classList.add('theme-blue');
-    });
+    const applyTheme = (themeId) => {
+      document.body.classList.remove('theme-wood', 'theme-blue', 'theme-batman-joker', 'theme-avengers');
+      if (themeId !== 'emerald') {
+        document.body.classList.add('theme-' + themeId);
+      }
+      setPieceTheme(themeId);
+      try { localStorage.setItem('chess_web_theme', themeId); } catch (_) {}
+      renderAll();
+    };
+
+    els.themeSelect.addEventListener('change', (e) => applyTheme(e.target.value));
+
+    // Restaura tema salvo
+    try {
+      const savedTheme = localStorage.getItem('chess_web_theme');
+      if (savedTheme && els.themeSelect.querySelector(`option[value="${savedTheme}"]`)) {
+        els.themeSelect.value = savedTheme;
+        applyTheme(savedTheme);
+      }
+    } catch (_) {}
 
     els.soundToggleBtn.addEventListener('click', () => {
       const next = !Sound.isEnabled();
