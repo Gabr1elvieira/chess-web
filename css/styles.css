@@ -930,6 +930,6 @@ input[type="text"]:focus {
 
 @media (max-width: 480px) {
   .board-column {
-    --sq-size: 42px;
+    --sq-size: min(44px, calc((100vw - 24px) / 8));
   }
 }
