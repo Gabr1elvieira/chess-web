@@ -1,0 +1,10 @@
+{
+  "name": "chess-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jogo de xadrez web com modo 2 jogadores locais, Bot IA e Online com codigo de 4 numeros",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
