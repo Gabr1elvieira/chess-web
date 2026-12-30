@@ -298,18 +298,6 @@ body {
   display: none;
 }
 
-/* Palco 2D / 3D */
-.board-stage {
-  width: 100%;
-  perspective: 1150px;
-  perspective-origin: 50% 42%;
-  transition: padding 0.35s ease;
-}
-
-.board-stage.is-3d {
-  padding: 16px 8px 34px;
-}
-
 /* Tabuleiro 8x8 */
 .board-wrapper {
   position: relative;
@@ -320,33 +308,6 @@ body {
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48);
   border: 3px solid var(--border);
   user-select: none;
-  transform: rotateX(0deg);
-  transform-style: preserve-3d;
-  transition: transform 0.45s cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 0.45s ease;
-}
-
-.board-stage.is-3d .board-wrapper {
-  overflow: visible;
-  transform: rotateX(34deg) scale(0.94);
-  transform-origin: center 54%;
-  box-shadow:
-    0 14px 0 0 #1b222c,
-    0 16px 0 1px rgba(0, 0, 0, 0.55),
-    0 34px 55px rgba(0, 0, 0, 0.72);
-}
-
-body.theme-batman-joker .board-stage.is-3d .board-wrapper {
-  box-shadow:
-    0 14px 0 0 #171928,
-    0 16px 0 1px rgba(245, 197, 24, 0.35),
-    0 36px 60px rgba(0, 0, 0, 0.85);
-}
-
-body.theme-avengers .board-stage.is-3d .board-wrapper {
-  box-shadow:
-    0 14px 0 0 #16233a,
-    0 16px 0 1px rgba(56, 189, 248, 0.3),
-    0 36px 60px rgba(0, 0, 0, 0.82);
 }
 
 .chess-board {
@@ -355,8 +316,6 @@ body.theme-avengers .board-stage.is-3d .board-wrapper {
   grid-template-rows: repeat(8, 1fr);
   width: 100%;
   height: 100%;
-  border-radius: 7px;
-  transform-style: preserve-3d;
 }
 
 .square {
@@ -365,7 +324,6 @@ body.theme-avengers .board-stage.is-3d .board-wrapper {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transform-style: preserve-3d;
 }
 
 .square.light {
@@ -439,19 +397,12 @@ body.theme-avengers .board-stage.is-3d .board-wrapper {
 }
 
 .animating-piece-inner {
-  width: 86%;
-  height: 86%;
+  width: 92%;
+  height: 92%;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-}
-
-.board-stage.is-3d .animating-piece-inner {
-  width: 104%;
-  height: 110%;
-  transform-origin: center 88%;
-  transform: translateY(-28%) rotateX(-34deg) scale(1.26);
 }
 
 .animating-piece svg,
@@ -597,41 +548,9 @@ body.theme-avengers .board-stage.is-3d .board-wrapper {
   color: #fff;
 }
 
-/* Peças em pé no modo 3D (efeito miniatura física sobre o tabuleiro) */
-.board-stage.is-3d .piece {
-  width: 96%;
-  height: 96%;
-  transform-origin: center 88%;
-  transform: translateY(-20%) rotateX(-34deg) scale(1.18);
-  filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.52));
-}
-
-.board-stage.is-3d .piece.has-3d-figurine {
-  width: 108%;
-  height: 114%;
-  transform: translateY(-26%) rotateX(-34deg) scale(1.22);
-}
-
-.board-stage.is-3d .piece::before {
-  content: '';
-  position: absolute;
-  bottom: 2%;
-  left: 16%;
-  right: 16%;
-  height: 18%;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, transparent 72%);
-  transform: rotateX(34deg) translateY(35%);
-  pointer-events: none;
-  z-index: -1;
-}
-
-.board-stage.is-3d .square:hover .piece {
-  transform: translateY(-26%) rotateX(-34deg) scale(1.24);
-}
-
-.board-stage.is-3d .square:hover .piece.has-3d-figurine {
-  transform: translateY(-32%) rotateX(-34deg) scale(1.28);
+.piece.has-3d-figurine {
+  width: 94%;
+  height: 94%;
 }
 
 .captured-piece img.piece-img {
