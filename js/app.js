@@ -786,7 +786,7 @@
     if (!els.lastMoveBadge) return;
     const lastEntry = state.engine.history[state.engine.history.length - 1];
     if (!lastEntry) {
-      els.lastMoveBadge.classList.add('hidden');
+      els.lastMoveBadge.innerHTML = '<span>Aguardando primeiro lance...</span>';
       return;
     }
     const { move, san } = lastEntry;
@@ -795,7 +795,6 @@
     const toSq = toAlgebraic(move.to.r, move.to.c);
     const side = getThemeMeta().teams[move.color];
     els.lastMoveBadge.innerHTML = `<span>${side}: ${pieceName} (${fromSq} → ${toSq})</span><strong>${san}</strong>`;
-    els.lastMoveBadge.classList.remove('hidden');
   }
 
   function renderAll() {
