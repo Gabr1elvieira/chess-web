@@ -20,6 +20,7 @@
     </nav>
 
     <div class="topbar-actions">
+      <button id="viewToggleBtn" class="icon-btn" title="Alternar entre vista 3D e 2D">🎲 Vista 3D</button>
       <select id="themeSelect" title="Tema do tabuleiro" aria-label="Tema do tabuleiro">
         <option value="emerald">Clássico — Esmeralda</option>
         <option value="wood">Clássico — Madeira</option>
@@ -46,10 +47,12 @@
         <div id="topClock" class="clock-box hidden">05:00</div>
       </div>
 
-      <!-- Tabuleiro 8x8 -->
-      <div class="board-wrapper">
-        <div id="chessBoard" class="chess-board" aria-label="Tabuleiro de xadrez"></div>
-        <div id="animationLayer" class="animation-layer" aria-hidden="true"></div>
+      <!-- Tabuleiro 8x8 (suporta 2D e Perspectiva 3D) -->
+      <div id="boardStage" class="board-stage">
+        <div id="boardWrapper" class="board-wrapper">
+          <div id="chessBoard" class="chess-board" aria-label="Tabuleiro de xadrez"></div>
+          <div id="animationLayer" class="animation-layer" aria-hidden="true"></div>
+        </div>
       </div>
 
       <!-- Jogador de baixo -->
