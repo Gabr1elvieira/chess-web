@@ -601,7 +601,7 @@
         const piece = state.engine.board[r][c];
         if (piece) {
           const pieceEl = document.createElement('div');
-          pieceEl.className = 'piece' + (getThemeMeta().has3DFigurines ? ' has-3d-figurine' : '');
+          pieceEl.className = 'piece';
           pieceEl.title = getPieceLabel(piece.color, piece.type);
           if (hiddenDestinations && hiddenDestinations.has(`${r},${c}`)) {
             pieceEl.classList.add('hidden-during-anim');
