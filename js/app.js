@@ -51,7 +51,6 @@
   // Referências DOM
   const els = {
     board: document.getElementById('chessBoard'),
-    moveArrowLayer: document.getElementById('moveArrowLayer'),
     animationLayer: document.getElementById('animationLayer'),
     lastMoveBadge: document.getElementById('lastMoveBadge'),
     modeTabs: document.querySelectorAll('.mode-tab'),
@@ -245,7 +244,6 @@
     state.isAnimating = false;
     state.justLandedKey = null;
     if (els.animationLayer) els.animationLayer.innerHTML = '';
-    if (els.moveArrowLayer) els.moveArrowLayer.innerHTML = '';
     state.engine.reset();
     state.selectedSquare = null;
     state.legalMovesForSelected = [];
@@ -314,49 +312,6 @@
       : { vr: 7 - r, vc: 7 - c };
   }
 
-  function renderMoveArrow() {
-    if (!els.moveArrowLayer) return;
-    els.moveArrowLayer.innerHTML = '';
-    const lastEntry = state.engine.history[state.engine.history.length - 1];
-    if (!lastEntry) return;
-
-    const { from, to } = lastEntry.move;
-    const start = toVisualCoords(from.r, from.c);
-    const end = toVisualCoords(to.r, to.c);
-
-    const x1 = start.vc * 100 + 50;
-    const y1 = start.vr * 100 + 50;
-    const x2 = end.vc * 100 + 50;
-    const y2 = end.vr * 100 + 50;
-
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1) return;
-
-    const ux = dx / dist;
-    const uy = dy / dist;
-
-    // Encurta um pouco a origem e a ponta para não tapar o centro das peças
-    const sx = x1 + ux * 18;
-    const sy = y1 + uy * 18;
-    const ex = x2 - ux * 24;
-    const ey = y2 - uy * 24;
-
-    els.moveArrowLayer.innerHTML = `
-      <defs>
-        <marker id="moveArrowHead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto-start-reverse">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(245, 185, 35, 0.85)" />
-        </marker>
-      </defs>
-      <line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}"
-        stroke="rgba(245, 185, 35, 0.72)"
-        stroke-width="14"
-        stroke-linecap="round"
-        marker-end="url(#moveArrowHead)" />
-    `;
-  }
-
   function playMoveSound(res, status) {
     if (status.over) {
       Sound.gameOver();
@@ -410,7 +365,6 @@
     const hiddenDestinations = new Set(animations.map((a) => `${a.to.r},${a.to.c}`));
     state.isAnimating = true;
     renderBoard(hiddenDestinations);
-    renderMoveArrow();
 
     els.animationLayer.innerHTML = '';
     const clones = animations.map((anim) => {
@@ -838,7 +792,6 @@
 
   function renderAll() {
     renderBoard();
-    renderMoveArrow();
     renderPlayerBars();
     renderClocks();
     renderStatus();
